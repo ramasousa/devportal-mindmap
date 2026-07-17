@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Developer Portal v2.0 — Mapa de Execução</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #0C0C10; }
+body { font-family: 'DM Sans', sans-serif; -webkit-font-smoothing: antialiased; }
+
+/* ── TOOLBAR ──────────────────────────── */
+#toolbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 200;
+  height: 52px;
+  background: rgba(12,12,16,.95);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid #1E1E28;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 24px;
+}
+.tb-logo { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 14px; color: #E8E8F0; letter-spacing: -.3px; }
+.tb-logo span { color: #CC092F; }
+.tb-center { font-family: 'DM Mono', monospace; font-size: 10px; color: #5A5A72; letter-spacing: 1.5px; text-transform: uppercase; }
+.tb-right { display: flex; gap: 8px; align-items: center; }
+.tb-btn {
+  font-family: 'DM Mono', monospace; font-size: 10px; letter-spacing: .5px;
+  padding: 5px 12px; border-radius: 5px; cursor: pointer; border: 1px solid #2A2A36;
+  background: #18181F; color: #A0A0B8; transition: all .15s; user-select: none;
+}
+.tb-btn:hover { border-color: #5A5A72; color: #E8E8F0; }
+.tb-btn.reset { border-color: rgba(204,9,47,.3); color: #CC092F; background: rgba(204,9,47,.07); }
+.tb-btn.reset:hover { background: rgba(204,9,47,.15); }
+.tb-zoom { font-family: 'DM Mono', monospace; font-size: 11px; color: #5A5A72; min-width: 44px; text-align: center; }
+
+/* ── CANVAS AREA ──────────────────────── */
+#stage {
+  position: fixed; top: 52px; left: 0; right: 0; bottom: 0;
+  overflow: hidden; cursor: grab;
+}
+#stage.dragging { cursor: grabbing; }
+#world { position: absolute; transform-origin: 0 0; will-change: transform; }
+
+/* ── SVG CONNECTOR LINES ──────────────── */
+#connectors { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; }
+
+/* ── NODE BASE ────────────────────────── */
+.node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  user-select: none;
+  cursor: pointer;
+}
+
+/* CENTER */
+.node-center {
+  background: linear-gradient(135deg, #CC092F 0%, #900F15 100%);
+  border-radius: 24px;
+  padding: 20px 32px;
+  text-align: center;
+  box-shadow: 0 0 0 1px rgba(204,9,47,.4), 0 0 40px rgba(204,9,47,.25), 0 8px 32px rgba(0,0,0,.6);
+  transition: box-shadow .2s;
+}
+.node-center:hover { box-shadow: 0 0 0 2px rgba(204,9,47,.7), 0 0 60px rgba(204,9,47,.35), 0 8px 32px rgba(0,0,0,.6); }
+.node-center .title { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 18px; color: #fff; letter-spacing: -.5px; line-height: 1.2; }
+.node-center .sub { font-family: 'DM Mono', monospace; font-size: 10px; color: rgba(255,255,255,.6); letter-spacing: 1px; text-transform: uppercase; margin-top: 4px; }
+
+/* BRANCH (L1) */
+.node-branch {
+  border-radius: 14px;
+  padding: 11px 18px;
+  text-align: center;
+  font-family: 'Syne', sans-serif; font-weight: 700; font-size: 13px;
+  box-shadow: 0 4px 20px rgba(0,0,0,.5);
+  transition: transform .15s, box-shadow .15s;
+  white-space: nowrap;
+}
+.node-branch:hover { transform: translate(-50%,-50%) scale(1.05); }
+
+/* LEAF (L2) */
+.node-leaf {
+  background: #18181F;
+  border: 1px solid #2A2A36;
+  border-radius: 8px;
+  padding: 7px 13px;
+  font-size: 12px; color: #C0C0D8;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s;
+  box-shadow: 0 2px 8px rgba(0,0,0,.3);
+}
+.node-leaf:hover { border-color: #5A5A72; color: #E8E8F0; }
+
+/* SUBLEAF (L3) */
+.node-subleaf {
+  background: #111115;
+  border: 1px solid #1E1E28;
+  border-radius: 6px;
+  padding: 5px 11px;
+  font-size: 11px; color: #7070A0;
+  font-family: 'DM Mono', monospace;
+  white-space: nowrap;
+  transition: border-color .15s, color .15s;
+}
+.node-subleaf:hover { border-color: #3A3A50; color: #A0A0C0; }
+
+/* BADGE chips on leaves */
+.chip {
+  display: inline-block; font-family: 'DM Mono', monospace; font-size: 9px;
+  font-weight: 500; letter-spacing: .5px; padding: 1px 6px; border-radius: 3px;
+  margin-left: 5px; vertical-align: middle;
+}
+.chip-p1 { background: rgba(239,68,68,.15); color: #F87171; border: 1px solid rgba(239,68,68,.2); }
+.chip-p2 { background: rgba(245,158,11,.12); color: #F59E0B; border: 1px solid rgba(245,158,11,.2); }
+.chip-p3 { background: rgba(59,130,246,.1); color: #93C5FD; border: 1px solid rgba(59,130,246,.15); }
+.chip-ok { background: rgba(34,197,94,.1); color: #4ADE80; border: 1px solid rgba(34,197,94,.15); }
+.chip-new { background: rgba(139,92,246,.12); color: #C4B5FD; border: 1px solid rgba(139,92,246,.2); }
+
+/* TOOLTIP */
+#tooltip {
+  position: fixed; z-index: 300; pointer-events: none;
+  background: #18181F; border: 1px solid #2A2A36;
+  border-radius: 8px; padding: 10px 14px;
+  font-size: 12px; color: #C0C0D8; line-height: 1.5;
+  max-width: 240px; opacity: 0; transition: opacity .15s;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+}
+#tooltip.show { opacity: 1; }
+#tooltip strong { color: #E8E8F0; font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700; display: block; margin-bottom: 4px; }
+
+/* LEGEND */
+#legend {
+  position: fixed; bottom: 20px; left: 24px; z-index: 200;
+  background: rgba(12,12,16,.9); border: 1px solid #1E1E28;
+  border-radius: 10px; padding: 12px 16px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.legend-item { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #7070A0; }
+.legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+/* MINI-MAP hint */
+#hint {
+  position: fixed; bottom: 20px; right: 24px; z-index: 200;
+  font-family: 'DM Mono', monospace; font-size: 10px; color: #3A3A50;
+  letter-spacing: .5px;
+}
+</style>
+</head>
+<body>
+
+<div id="toolbar">
+  <div class="tb-logo">bradesco<span>.</span>developers <span style="color:#2A2A36;margin:0 6px">|</span><span style="color:#5A5A72;font-weight:400;font-size:13px">portal v2.0</span></div>
+  <div class="tb-center">Mapa de Execução · Developer Portal · 2026</div>
+  <div class="tb-right">
+    <div class="tb-btn" id="zoomOut">−</div>
+    <div class="tb-zoom" id="zoomLabel">100%</div>
+    <div class="tb-btn" id="zoomIn">+</div>
+    <div class="tb-btn reset" id="resetBtn">Reset</div>
+  </div>
+</div>
+
+<div id="stage">
+  <div id="world">
+    <svg id="connectors"></svg>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<div id="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#CC092F"></div>Nó Central</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#635BFF"></div>Domínio / Cluster</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#2A2A36;border:1px solid #5A5A72"></div>Capacidade / Feature</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#111115;border:1px solid #2A2A36"></div>Detalhe / Componente</div>
+</div>
+<div id="hint">Arraste para mover · Scroll para zoom · Hover para detalhes</div>
+
+<script>
+/* ════════════════════════════════════════════════
+   DATA STRUCTURE
+   Each branch has: id, label, color, x, y (polar from center)
+   Children are leaves, grandchildren are subleafs
+════════════════════════════════════════════════ */
+const CX = 900, CY = 780; // center coords in world
+
+const BRANCHES = [
+  {
+    id:'dx', label:'🎯 DX & Onboarding', color:'#635BFF',
+    angle: -90, dist: 320,
+    info: 'Dimensão com maior impacto no TTFC. Meta: < 5 min para primeira chamada autenticada.',
+    leaves: [
+      { label:'Credencial Sandbox instantânea', chip:'P1', info:'Token gerado na criação da conta, sem aprovação. Elimina gargalo de 3–10 dias do portal atual.', subs:['OAuth2 Client Credentials','Token de demo pré-provisionado','Scopo read-only por padrão'] },
+      { label:'Quickstart interativo (3 passos)', chip:'P1', info:'Wizard embutido no portal: escolhe produto → gera credencial → primeira chamada em < 5 min.', subs:['Seletor de produto/vertical','Code snippet pré-preenchido','Copy-to-run para cURL, Node, Python, Java'] },
+      { label:'Try-it inline nos endpoints', chip:'P1', info:'Explorador interativo dentro da documentação, sem precisar do Postman.', subs:['Auth injetada automaticamente','Resposta com highlight de sintaxe','Exemplos de erro documentados'] },
+      { label:'Tour guiado interativo', chip:'P2', info:'Produto de onboarding — não vídeo. Guia contextual no primeiro acesso.', subs:['Checklist de onboarding persistente','Progresso por partner_id'] },
+    ]
+  },
+  {
+    id:'docs', label:'📄 Documentação', color:'#00C2FF',
+    angle: -40, dist: 340,
+    info: 'Qualidade da docs é peso 15% no DX Score. Meta: paridade com Stripe em profundidade de conteúdo.',
+    leaves: [
+      { label:'Multi-language code examples', chip:'P1', info:'cURL · Node · Python · Java · Go gerados da spec OpenAPI a cada release.', subs:['openapi-generator no pipeline CI','Snippets testáveis e sincronizados com prod'] },
+      { label:'OpenAPI 3.1 versionado', chip:'P1', info:'Spec pública, download direto, atualizada automaticamente em cada merge na main.', subs:['Design-first: spec antes do código','Versionamento semântico (v1, v2)','Endpoint de download machine-readable'] },
+      { label:'Changelog público + sunset policy', chip:'P1', info:'Histórico de mudanças com 90 dias de aviso para breaking changes. RSS + webhook de notificação.', subs:['Breaking / Non-breaking tags','Migration guide before/after','RSS feed + webhook notify'] },
+      { label:'Busca semântica (⌘K)', chip:'P2', info:'IA inline que interpreta perguntas em linguagem natural e retorna código exato.', subs:['Powered by Claude MCP','Resultados com contexto de endpoint'] },
+      { label:'Internacionalização EN', chip:'P2', info:'Docs críticas em inglês para parceiros LatAm e cross-border.', subs:['Auth, Quickstart, Error Reference','Changelog bilíngue PT/EN'] },
+    ]
+  },
+  {
+    id:'sandbox', label:'🧪 Sandbox', color:'#1DC9B7',
+    angle: 10, dist: 360,
+    info: 'Sandbox self-service é o gap mais bloqueante do portal atual. Precisa ser self-service, sem aprovação manual.',
+    leaves: [
+      { label:'Sandbox self-service (sem ticket)', chip:'P1', info:'Acesso imediato após signup. Sem aprovação humana. Elimina TTFC de 3–10 dias.', subs:['Dados sintéticos por vertical (PIX, crédito, seguros)','Reset automático diário','Paridade de contrato prod↔sandbox'] },
+      { label:'Gerador de identidades sintéticas', chip:'P1', info:'CPF/CNPJ de teste válidos, contas virtuais, limites simulados por perfil.', subs:['Perfis: PF básico, PJ PME, PJ Enterprise','Saldo e limite configuráveis'] },
+      { label:'Test Clock API', chip:'P2', info:'Endpoint para avançar o relógio virtual do sandbox — simula vencimento de boletos, expiração de tokens, aging de crédito.', subs:['POST /sandbox/v1/test-clocks','POST /test-clocks/{id}/advance','Clock por client_id (isolado)'] },
+      { label:'Event Simulator', chip:'P2', info:'Dispara webhooks de eventos financeiros sem depender de fluxo real.', subs:['Simular PIX recebido','Simular parcela vencida','Simular aprovação de crédito'] },
+      { label:'Ambiente de Staging (Homologação)', chip:'P3', info:'Ambiente intermediário entre sandbox e produção para parceiros Enterprise.', subs:['Dados reais anonimizados','SLA de 99.5% (menor que prod)','Acesso via contrato Enterprise'] },
+    ]
+  },
+  {
+    id:'mcp', label:'🤖 IA Nativa / MCP', color:'#8B5CF6',
+    angle: 60, dist: 330,
+    info: 'Diferencial único global. Bradesco lidera Stripe (10 vs 6). Nenhum outro portal bancário tem MCP Server.',
+    leaves: [
+      { label:'MCP Server nativo', chip:'NEW', info:'Bradesco é o único portal financeiro com MCP Server — permite que agentes de IA (Claude, GPT, Gemini) usem as APIs do banco nativamente.', subs:['Tools: consultar_saldo, simular_credito, emitir_pix','Resources: contratos, extratos, produtos','Prompts: system prompts recomendados por caso de uso'] },
+      { label:'Busca semântica inline', chip:'NEW', info:'⌘K em qualquer página do portal — responde perguntas sobre APIs em linguagem natural.', subs:['Interpreta "como fazer um PIX agendado"','Retorna endpoint + código + exemplo de erro'] },
+      { label:'System prompts por vertical', chip:'NEW', info:'Templates de system prompt recomendados para cada caso de uso (crédito, pagamentos, seguros).', subs:['Prompt para agente de cobrança','Prompt para assistente de onboarding PJ'] },
+      { label:'MCP Marketplace (roadmap)', chip:'P3', info:'Terceiros publicam tools no ecossistema Bradesco. Modelo de distribuição para o ecossistema de parceiros.', subs:['Certificação de tools de parceiros','Registry público de MCPs Bradesco'] },
+    ]
+  },
+  {
+    id:'sdk', label:'📦 SDKs & Tooling', color:'#F59E0B',
+    angle: 115, dist: 330,
+    info: 'Zero SDKs hoje. Meta: 5 linguagens em 12 meses, geração automática via pipeline.',
+    leaves: [
+      { label:'SDK Java (Maven Central)', chip:'P2', info:'Publicado no Maven Central com semantic versioning. Gerado do OpenAPI spec.', subs:['bradesco-sdk-java','spring-boot-starter-bradesco','Testes de contrato incluídos'] },
+      { label:'SDK Python (PyPI)', chip:'P2', info:'Publicado no PyPI. Geração automática via openapi-generator no CI.', subs:['pip install bradesco-sdk','Type hints completos','Async support (httpx)'] },
+      { label:'SDK Node.js (npm)', chip:'P2', info:'Publicado no npm. TypeScript-first com tipos gerados da spec.', subs:['npm i @bradesco/sdk','ESM + CJS support','Retry automático com backoff'] },
+      { label:'SDK Go + Ruby (roadmap)', chip:'P3', info:'Fase 2 — cobre perfil de backend de fintechs parceiras.', subs:['go get bradesco.com/sdk','gem install bradesco-sdk'] },
+      { label:'Postman Collection (CI/CD)', chip:'P1', info:'Collection gerada automaticamente a cada release. Publicada no Postman API Network oficial.', subs:['postman publish via CLI no pipeline','Environments: sandbox, homolog, prod','Pré-request script com auth embutida'] },
+      { label:'SDK React Native (mobile)', chip:'P3', info:'Para parceiros que embarcam fluxos de assinatura e consentimento em apps consumer.', subs:['Fluxo de assinatura eletrônica','Consentimento Open Finance'] },
+    ]
+  },
+  {
+    id:'obs', label:'📊 Observabilidade', color:'#F22F46',
+    angle: 165, dist: 320,
+    info: 'Console self-service é ausente no portal atual. Meta: logs em tempo real + funil de onboarding por parceiro.',
+    leaves: [
+      { label:'Developer Console', chip:'P2', info:'Dashboard self-service com métricas de uso, logs de requisição e gestão de credenciais.', subs:['Logs por endpoint + filtro por status','Métricas de uso com p50/p95/p99','Rate limit headers visíveis','Gestão de API keys'] },
+      { label:'Webhook Management + Replay', chip:'P2', info:'Cadastro, monitoramento e replay de webhooks via portal — sem depender de suporte.', subs:['Registro e teste de endpoints','Histórico de entrega (30 dias)','Replay manual de eventos falhos','Dead-letter queue visível'] },
+      { label:'Status Page pública', chip:'P1', info:'Status por API em tempo real, histórico de 90 dias, incidentes com post-mortem.', subs:['statuspage.bradesco.com.br','Inscrição via e-mail/webhook/RSS','SLA histórico por produto'] },
+      { label:'Funil de onboarding por parceiro', chip:'P3', info:'Visão do progresso de cada parceiro: cadastro → primeira call → primeira transação em produção.', subs:['Taxa de conversão por etapa','Alertas de parceiros travados no onboarding'] },
+      { label:'Alertas por client_id', chip:'P3', info:'Parceiros configuram alertas de degradação, rate limit e erros recorrentes.', subs:['Canal: e-mail, webhook, Slack','Threshold configurável por endpoint'] },
+    ]
+  },
+  {
+    id:'prod', label:'🏦 Cobertura de Produtos', color:'#FF6600',
+    angle: 210, dist: 340,
+    info: 'Bradesco lidera o benchmark nessa dimensão (10/10). Mais produtos via API = mais receita recorrente.',
+    leaves: [
+      { label:'PIX completo (Cob/CobV/Pay/Dev)', chip:'OK', info:'Cobrança, cobrança com vencimento, pagamento e devolução. Paridade com Open Finance.', subs:['PIX Cob + CobV','PIX Pay + Devolução','Webhooks de confirmação HMAC'] },
+      { label:'Crédito PJ (simulação + proposta)', chip:'OK', info:'Simulação em tempo real, geração de proposta, assinatura eletrônica via API.', subs:['GET /credito/pj/simulacao','POST /credito/pj/proposta','Webhook de aprovação/reprovação'] },
+      { label:'Boleto & Cobrança', chip:'OK', info:'Emissão, consulta, cancelamento e pagamento de boletos via API.', subs:['Emissão unitária e em lote','Status de pagamento em tempo real'] },
+      { label:'Seguros via API', chip:'P2', info:'Cotação e emissão de apólices — seguros Auto, Residencial e Vida.', subs:['POST /seguros/auto/cotacao','POST /seguros/auto/apolice','Webhook de sinistro'] },
+      { label:'Consórcio via API', chip:'P2', info:'Único no benchmark. Consulta de grupos, simulação e contemplação via API.', subs:['GET /consorcio/grupos','POST /consorcio/simulacao'] },
+      { label:'Débito Veicular (REST + gRPC)', chip:'P2', info:'IPVA, multas e licenciamento via REST e gRPC — diferencial do portal atual.', subs:['gRPC service: VehicleDebitService','REST fallback para parceiros sem suporte a gRPC'] },
+      { label:'Open Finance / Dados', chip:'P3', info:'Exposição de dados de conta e transações conforme regulação BCB.', subs:['Consentimento via API','Extrato e saldo compartilhados'] },
+    ]
+  },
+  {
+    id:'infra', label:'⚙️ Plataforma & Infra', color:'#22C55E',
+    angle: 255, dist: 320,
+    info: 'Gateway em migração: Axway → Apigee/Azure APIM (POC em andamento). Score GX: Apigee 88 > Azure APIM 84.',
+    leaves: [
+      { label:'API Gateway (POC: Apigee vs APIM)', chip:'P1', info:'Benchmark concluído: Apigee 88 > Azure APIM 84 > Kong 81 > AWS 73 > Axway 58. POC em execução.', subs:['Axway: gateway atual (migração planejada)','Apigee: candidato principal (GX Score 88)','Azure APIM: candidato secundário (CIAM Entra ID)'] },
+      { label:'Auth: OAuth2 + mTLS + Entra ID', chip:'P1', info:'CIAM via Microsoft Entra ID. mTLS para parceiros regulados (Open Finance).', subs:['Client Credentials flow','mTLS para Open Finance','SSO corporativo via Entra ID'] },
+      { label:'Idempotência nativa (Idempotency-Key)', chip:'P1', info:'Header Idempotency-Key obrigatório em todas as operações de mutação financeira.', subs:['Retry-safe por design','Deduplicação no gateway','Janela de 24h por padrão'] },
+      { label:'gRPC + REST (protocolo dual)', chip:'P2', info:'gRPC para latência crítica (débito veicular, billing); REST para interoperabilidade.', subs:['Proto definitions versionados','grpc-gateway para REST fallback','Reflection endpoint no sandbox'] },
+      { label:'Webhooks HMAC-SHA256', chip:'P1', info:'Assinatura de payload em todos os eventos. Dead-letter queue + retry com backoff exponencial.', subs:['Header: X-Bradesco-Signature','Replay manual no console','DLQ visível no Developer Console'] },
+      { label:'Rate Limiting (X-RateLimit-*)', chip:'P1', info:'Headers de rate limit expostos em todas as respostas. Configurável por plano de parceiro.', subs:['X-RateLimit-Limit','X-RateLimit-Remaining','X-RateLimit-Reset'] },
+      { label:'Versionamento semântico de APIs', chip:'P2', info:'URLs versionadas (/v1, /v2), sunset headers automáticos, deprecation policy de 90 dias.', subs:['Sunset: header RFC 8594','Deprecation notice via changelog + webhook'] },
+    ]
+  },
+  {
+    id:'go', label:'🚀 Go-to-Market', color:'#EC4899',
+    angle: 300, dist: 310,
+    info: 'Produto sem distribuição não escala. DevRel + Partner Program são o motor de adoção.',
+    leaves: [
+      { label:'Partner Program (tiers)', chip:'P2', info:'Programa de certificação de parceiros com tiers e SLAs diferenciados.', subs:['Explorer (sandbox gratuito)','Builder (produção self-service)','Enterprise (SLA dedicado + staging)'] },
+      { label:'DevRel & Conteúdo Técnico', chip:'P2', info:'Developer Relations como motor de crescimento — tutoriais, quickstarts e presença em conferências.', subs:['Tech blog em bradesco.dev','Tutoriais por caso de uso vertical','Presença em Febraban Tech, API Summit'] },
+      { label:'DX Score público', chip:'P3', info:'Publicar o DX Score do portal como métrica de accountability e marketing técnico.', subs:['Metodologia transparente','Atualização trimestral'] },
+      { label:'OKRs de Developer Experience', chip:'P1', info:'TTFC < 5min, NPS Dev ≥ 40, 100 parceiros ativos em 12 meses, DX Score 85.', subs:['Owner: Head of Open Platform','Review mensal com Rafael Patz'] },
+    ]
+  },
+  {
+    id:'gov', label:'🏛️ Governança & Arquitetura', color:'#A0A0B8',
+    angle: -140, dist: 300,
+    info: 'ADR-driven. Toda decisão de arquitetura do portal passa por ADR antes de implementar.',
+    leaves: [
+      { label:'ADR Process (Aline Tanan)', chip:'P1', info:'Architecture Decision Records obrigatórios para todas as decisões de plataforma. Revisão da Aline antes de merge.', subs:['DEV-PORTAL-ARCH-001: Gateway','DEV-PORTAL-ARCH-002: Auth','DEV-PORTAL-ARCH-003: Sandbox'] },
+      { label:'API Design Review Board', chip:'P1', info:'Todo contrato de API pública passa por revisão antes de ser exposto. SLA: 5 dias úteis.', subs:['Design-first: spec antes do código','OpenAPI 3.1 como contrato','Lint: spectral + custom rules'] },
+      { label:'Squad Model (Tribo BaaS)', chip:'P1', info:'Squad 4 (Experience & Ecosystem) é owner do portal. Squad 1 (Billing) para metering.', subs:['Squad 4: Portal, SDK, DevRel','Squad 1: Billing/metering de APIs','Chapter: Arquitetura cross-squad'] },
+      { label:'Migração de Infra', chip:'P2', info:'GitHub Pages → Azure Static Web Apps; Firebase → Azure Cosmos DB + SignalR; Axway → Apigee.', subs:['GitHub Pages → Azure SWA','Firebase DB → Azure Cosmos DB','Firebase Auth → Entra ID','SSE → Azure SignalR'] },
+    ]
+  },
+];
+
+/* ════════════════════════════════════════════════
+   RENDER ENGINE
+════════════════════════════════════════════════ */
+const stage  = document.getElementById('stage');
+const world  = document.getElementById('world');
+const svg    = document.getElementById('connectors');
+const tooltip= document.getElementById('tooltip');
+
+// Place center node
+const centerEl = document.createElement('div');
+centerEl.className = 'node node-center';
+centerEl.style.left = CX+'px';
+centerEl.style.top  = CY+'px';
+centerEl.innerHTML  = `<div class="title">Developer Portal<br>Bradesco v2.0</div><div class="sub">Mapa de Execução · 2026</div>`;
+world.appendChild(centerEl);
+
+// Node positions registry for line drawing
+const positions = {};
+positions['center'] = {x: CX, y: CY};
+
+// Color helper: lighten/alpha
+function hexA(hex, a) {
+  const r=parseInt(hex.slice(1,3),16);
+  const g=parseInt(hex.slice(3,5),16);
+  const b=parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+function toRad(deg){ return deg * Math.PI / 180; }
+
+BRANCHES.forEach(branch => {
+  const bAngle = toRad(branch.angle);
+  const bx = CX + Math.cos(bAngle) * branch.dist;
+  const by = CY + Math.sin(bAngle) * branch.dist;
+  positions[branch.id] = {x:bx, y:by};
+
+  // Branch node
+  const bEl = document.createElement('div');
+  bEl.className = 'node node-branch';
+  bEl.style.cssText = `left:${bx}px;top:${by}px;background:${hexA(branch.color,.15)};border:1.5px solid ${hexA(branch.color,.5)};color:${branch.color};`;
+  bEl.textContent = branch.label;
+  bEl.addEventListener('mouseenter', e => showTip(e, branch.label, branch.info));
+  bEl.addEventListener('mouseleave', hideTip);
+  bEl.addEventListener('mousemove', moveTip);
+  world.appendChild(bEl);
+
+  // Leaves
+  const leafCount = branch.leaves.length;
+  branch.leaves.forEach((leaf, li) => {
+    // Spread leaves perpendicular to branch direction
+    const perpAngle = bAngle + Math.PI/2;
+    const spread = 72;
+    const offset = (li - (leafCount-1)/2) * spread;
+    const leafDist = 200 + Math.random() * 0;
+    const lx = bx + Math.cos(bAngle) * leafDist + Math.cos(perpAngle) * offset;
+    const ly = by + Math.sin(bAngle) * leafDist + Math.sin(perpAngle) * offset;
+
+    const leafKey = branch.id+'_'+li;
+    positions[leafKey] = {x:lx, y:ly};
+
+    const chipClass = leaf.chip==='P1'?'chip-p1':leaf.chip==='P2'?'chip-p2':leaf.chip==='P3'?'chip-p3':leaf.chip==='OK'?'chip-ok':'chip-new';
+
+    const lEl = document.createElement('div');
+    lEl.className = 'node node-leaf';
+    lEl.style.cssText = `left:${lx}px;top:${ly}px;border-color:${hexA(branch.color,.25)};`;
+    lEl.innerHTML = `${leaf.label}<span class="chip ${chipClass}">${leaf.chip}</span>`;
+    lEl.addEventListener('mouseenter', e => showTip(e, leaf.label, leaf.info + (leaf.subs ? '<br><br><span style="color:#5A5A72;font-size:11px">↳ '+leaf.subs.join(' · ')+'</span>':'')));
+    lEl.addEventListener('mouseleave', hideTip);
+    lEl.addEventListener('mousemove', moveTip);
+    world.appendChild(lEl);
+
+    // Subleaves
+    if(leaf.subs && leaf.subs.length) {
+      leaf.subs.forEach((sub, si) => {
+        const subPerpAngle = perpAngle;
+        const subSpread = 48;
+        const subOffset = (si - (leaf.subs.length-1)/2) * subSpread;
+        const sx = lx + Math.cos(bAngle) * 170 + Math.cos(perpAngle) * subOffset;
+        const sy = ly + Math.sin(bAngle) * 170 + Math.sin(perpAngle) * subOffset;
+
+        const subKey = leafKey+'_'+si;
+        positions[subKey] = {x:sx, y:sy};
+
+        const sEl = document.createElement('div');
+        sEl.className = 'node node-subleaf';
+        sEl.style.cssText = `left:${sx}px;top:${sy}px;`;
+        sEl.textContent = sub;
+        world.appendChild(sEl);
+
+        // Line: leaf → subleaf
+        drawLine(lx, ly, sx, sy, hexA(branch.color,.15), 1);
+      });
+    }
+
+    // Line: branch → leaf
+    drawLine(bx, by, lx, ly, hexA(branch.color,.35), 1.5);
+  });
+
+  // Line: center → branch
+  drawLine(CX, CY, bx, by, hexA(branch.color,.5), 2);
+});
+
+function drawLine(x1,y1,x2,y2,stroke,width) {
+  const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('x1',x1); line.setAttribute('y1',y1);
+  line.setAttribute('x2',x2); line.setAttribute('y2',y2);
+  line.setAttribute('stroke',stroke);
+  line.setAttribute('stroke-width',width);
+  line.setAttribute('stroke-linecap','round');
+  svg.appendChild(line);
+}
+
+// Size SVG to world content
+function resizeSVG() {
+  const allNodes = world.querySelectorAll('.node');
+  let maxX=0,maxY=0;
+  allNodes.forEach(n=>{
+    const l=parseFloat(n.style.left)||0;
+    const t=parseFloat(n.style.top)||0;
+    maxX=Math.max(maxX,l+200);
+    maxY=Math.max(maxY,t+80);
+  });
+  svg.setAttribute('width',maxX+200);
+  svg.setAttribute('height',maxY+200);
+  svg.style.width=(maxX+200)+'px';
+  svg.style.height=(maxY+200)+'px';
+}
+setTimeout(resizeSVG,100);
+
+/* ════════════════════════════════════════════════
+   PAN & ZOOM
+════════════════════════════════════════════════ */
+let tx=0, ty=0, scale=0.72;
+let dragging=false, startX=0, startY=0, startTX=0, startTY=0;
+
+function applyTransform() {
+  world.style.transform = `translate(${tx}px,${ty}px) scale(${scale})`;
+  document.getElementById('zoomLabel').textContent = Math.round(scale*100)+'%';
+}
+
+// Initial centering
+function centerView() {
+  const sw=stage.clientWidth, sh=stage.clientHeight;
+  tx = sw/2 - CX*scale;
+  ty = sh/2 - CY*scale;
+  applyTransform();
+}
+setTimeout(()=>{ scale=0.65; centerView(); },50);
+
+stage.addEventListener('mousedown', e=>{
+  if(e.button!==0) return;
+  dragging=true; stage.classList.add('dragging');
+  startX=e.clientX; startY=e.clientY; startTX=tx; startTY=ty;
+});
+window.addEventListener('mousemove', e=>{
+  if(!dragging) return;
+  tx=startTX+(e.clientX-startX);
+  ty=startTY+(e.clientY-startY);
+  applyTransform();
+});
+window.addEventListener('mouseup',()=>{ dragging=false; stage.classList.remove('dragging'); });
+
+stage.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const delta = e.deltaY > 0 ? 0.92 : 1.09;
+  const rect = stage.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  tx = mx - (mx - tx)*delta;
+  ty = my - (my - ty)*delta;
+  scale = Math.max(0.2, Math.min(2.5, scale*delta));
+  applyTransform();
+}, {passive:false});
+
+// Touch support
+let lastDist=0, lastTX=0, lastTY=0;
+stage.addEventListener('touchstart', e=>{
+  if(e.touches.length===1){
+    dragging=true;
+    startX=e.touches[0].clientX; startY=e.touches[0].clientY; startTX=tx; startTY=ty;
+  } else if(e.touches.length===2){
+    lastDist=Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY);
+    lastTX=tx; lastTY=ty;
+  }
+},{passive:true});
+stage.addEventListener('touchmove', e=>{
+  e.preventDefault();
+  if(e.touches.length===1 && dragging){
+    tx=startTX+(e.touches[0].clientX-startX);
+    ty=startTY+(e.touches[0].clientY-startY);
+    applyTransform();
+  } else if(e.touches.length===2){
+    const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX, e.touches[0].clientY-e.touches[1].clientY);
+    scale=Math.max(0.2,Math.min(2.5,scale*(d/lastDist)));
+    lastDist=d; applyTransform();
+  }
+},{passive:false});
+stage.addEventListener('touchend',()=>{ dragging=false; });
+
+document.getElementById('zoomIn').addEventListener('click',()=>{
+  scale=Math.min(2.5,scale*1.15);
+  tx=stage.clientWidth/2-(stage.clientWidth/2-tx)*1.15;
+  ty=stage.clientHeight/2-(stage.clientHeight/2-ty)*1.15;
+  applyTransform();
+});
+document.getElementById('zoomOut').addEventListener('click',()=>{
+  scale=Math.max(0.2,scale/1.15);
+  tx=stage.clientWidth/2-(stage.clientWidth/2-tx)/1.15;
+  ty=stage.clientHeight/2-(stage.clientHeight/2-ty)/1.15;
+  applyTransform();
+});
+document.getElementById('resetBtn').addEventListener('click',()=>{
+  scale=0.65; centerView();
+});
+
+/* ════════════════════════════════════════════════
+   TOOLTIP
+════════════════════════════════════════════════ */
+let tipTarget = null;
+function showTip(e, title, body) {
+  tooltip.innerHTML = `<strong>${title}</strong>${body}`;
+  tooltip.classList.add('show');
+  moveTip(e);
+}
+function hideTip() { tooltip.classList.remove('show'); }
+function moveTip(e) {
+  let x = e.clientX+16, y = e.clientY+16;
+  if(x+260>window.innerWidth) x=e.clientX-260;
+  if(y+120>window.innerHeight) y=e.clientY-120;
+  tooltip.style.left=x+'px'; tooltip.style.top=y+'px';
+}
+</script>
+</body>
+</html>
